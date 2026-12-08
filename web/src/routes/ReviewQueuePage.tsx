@@ -17,9 +17,6 @@ export function ReviewQueuePage() {
   const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   const flags = data?.results ?? [];
-  // Clamp during render rather than in an effect: when the list shrinks
-  // (the last flag was resolved), the selection moves to the new last flag
-  // without an extra render pass.
   const lastIndex = Math.max(flags.length - 1, 0);
   const activeIndex = Math.min(cursor, lastIndex);
   const current = flags[activeIndex];
@@ -166,7 +163,10 @@ export function ReviewQueuePage() {
           ))}
         </Stack>
       )}
-      {data ? <OffsetPager total={data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} /> : null}
+      {data ? <OffsetPager total={data.total} limit={PAGE_SIZE} offset={offset} onChange={(next) => {
+            setOffset(next);
+            setCursor(0);
+          }} /> : null}
     </Stack>
   );
 }

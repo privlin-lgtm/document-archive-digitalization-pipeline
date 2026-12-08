@@ -19,12 +19,7 @@ def require_api_token(
 
     Session identity is the reviewer recorded at login. Bearer callers are
     attributed as `service-account` so the client cannot spoof reviewer.
-
-    A valid session cookie wins when both are sent. A bad cookie (malformed,
-    expired or revoked) does not block a request that also carries a valid
-    bearer token: a CLI caller sharing a browser cookie jar would otherwise
-    get a 401 despite holding working credentials. Without a valid bearer
-    token, the cookie's own error is returned.
+    A valid cookie wins; a bad cookie falls through to the bearer token.
     """
     cookie_error: str | None = None
     cookie = request.cookies.get(COOKIE_NAME)

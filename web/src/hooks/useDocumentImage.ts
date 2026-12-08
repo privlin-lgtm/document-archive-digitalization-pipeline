@@ -12,11 +12,6 @@ interface ImageResult {
  * object URL (see api.getDocumentImageUrl for why — <img src> can't send
  * an Authorization header). Revokes the previous URL on change/unmount so
  * blob URLs don't leak.
- *
- * Each result is stored with the request it answers. Loading, and the
- * clearing of a previous image or error, are derived during render by
- * comparing that key with the current request, so the effect never has to
- * reset state synchronously when the document or page changes.
  */
 export function useDocumentImage(documentId: string | undefined, annotate: boolean, page = 1) {
   const [result, setResult] = useState<ImageResult | null>(null);
@@ -47,6 +42,7 @@ export function useDocumentImage(documentId: string | undefined, annotate: boole
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
+      setResult((r) => (r?.key === key ? null : r));
     };
   }, [documentId, annotate, page]);
 

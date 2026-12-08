@@ -75,5 +75,17 @@ describe("ReviewQueuePage", () => {
     await waitFor(() => expect(screen.queryByText("scan-3.png")).toBeNull());
     expect(activeItemText()).toContain("scan-2.png");
   });
-});
 
+  it("selects the first flag of a new page after paging", async () => {
+    vi.spyOn(api, "listReviewFlags")
+      .mockResolvedValueOnce({ ...list([flag(1), flag(2), flag(3)]), total: 53 })
+      .mockResolvedValue({ ...list([flag(51), flag(52), flag(53)]), offset: 50, total: 53 });
+    renderQueue();
+
+    fireEvent.click(await screen.findByText("Faded ink 3"));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    await screen.findByText("scan-51.png");
+    expect(activeItemText()).toContain("scan-51.png");
+  });
+});

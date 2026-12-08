@@ -26,7 +26,7 @@ Web (from `web/`, Node 22):
 |---|---|---|
 | Install | `npm ci` | exits 0 |
 | Lint | `npm run lint` | no output, exits 0 (warnings fail) |
-| Test | `npm test` | all test files passed (24 tests at the time of writing) |
+| Test | `npm test` | all test files passed (26 tests at the time of writing) |
 | Build | `npm run build` | `✓ built in …` |
 | Audit | `npm audit --omit=dev` | `found 0 vulnerabilities` |
 
