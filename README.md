@@ -4,6 +4,8 @@ Ingests scanned images of handwritten and poorly-typed historical documents,
 runs OCR, extracts structured entities, indexes the results in Postgres full-text
 search, and surfaces low-confidence results for human review.
 
+Built with AI coding assistants; the design, review and verification are mine.
+
 <p align="center">
   <img src="docs/screenshots/document-view.png" width="49%" alt="Split-pane document view: scanned image with bounding-box overlays synced to an entity panel">
   <img src="docs/screenshots/review-queue.png" width="49%" alt="Review queue: open flags sorted by severity with keyboard-shortcut resolve/dismiss">
@@ -360,7 +362,7 @@ scripts/       synthetic data seeding (scale) + pipeline smoke test (correctness
 eval/          OCR/extraction/layout quality evaluation harness (see eval/README.md);
                eval/real/ is the gitignored drop-in folder for real scans
 .github/       CI (lint, types, dependency audit, pytest against real Postgres/Redis, web/ lint+test+build) -- workflows/ci.yml
-docs/          screenshots, build history (history.md), original build prompts
+docs/          screenshots, build history (history.md)
 config.py      pydantic-settings config, read from .env
 worker.py      Celery app + task definitions for async pipeline jobs
 ```
@@ -514,7 +516,7 @@ it does not return the whole table in one response.
   extra) would improve base coverage.
 - `web/`'s pan/zoom (drag-to-pan, scroll-to-zoom), confidence color
   thresholds, and keyboard-shortcut feel are a first pass, not tuned —
-  deliberately so: the project's own stage 8 notes split this scaffold
+  deliberately so: the build plan split this scaffold
   (component structure, typed API client, routing) from the interactive
   "look at it, nudge it" polish pass, which needs a human watching in real
   time rather than an autonomous agent. Everything is functionally wired
@@ -620,9 +622,8 @@ What is in place, and what it does not cover. How it was built up is in
 **Still open**
 
 - **Real per-user accounts.** One shared password for every reviewer, by
-  original design ("assume a single reviewer role for MVP" in
-  `docs/document-archive-pipeline-prompts.md`). Individual credentials and
-  per-user revocation are a feature to build, not a patch.
+  original design (a single reviewer role for the MVP). Individual
+  credentials and per-user revocation are a feature to build, not a patch.
 - **TLS actually enabled.** Needs a real domain pointed at the gateway.
 - **A real S3 backend and a retention policy.** Local disk is the only
   working backend, and nothing prunes it.

@@ -11,9 +11,6 @@ right. Known corrections to the text below (December 2026):
 - `/metrics` is Redis-backed (`review_api/metrics.py`), not in-memory.
 - CI now runs `pip-audit` and `npm audit` as blocking steps.
 
-The build prompts the project started from are in
-[`document-archive-pipeline-prompts.md`](document-archive-pipeline-prompts.md).
-
 ## First pass: production readiness and security
 
 A full production-readiness/security review pass covered auth, rate
@@ -104,8 +101,7 @@ actually running the stack, not by reading the code:
 What's still genuinely open:
 
 - **Real per-user accounts** — one shared login password for every
-  reviewer, by original design (see stage 8's "assume a single reviewer
-  role for MVP" in `docs/document-archive-pipeline-prompts.md`). Individual
+  reviewer, by original design (a single reviewer role for the MVP). Individual
   login/logout and per-user revocation would be a real feature to add, not
   a patch.
 - **TLS actually enabled** — needs a real domain pointed at the gateway.
