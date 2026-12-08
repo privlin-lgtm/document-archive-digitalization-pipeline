@@ -62,19 +62,31 @@ jobs:
         run: uv run mypy
 
       - name: Dependency vulnerability scan
-        # README used to say "run uvx pip-audit before a real deployment" as
-        # a manual step -- nothing actually ran it. `--with pip-audit` audits
-        # what `uv sync` just installed in this job's own venv (no separate
-        # resolve against PyPI needed). Doesn't fail the build -- a new CVE
-        # landing in a transitive dependency shouldn't block an unrelated PR
-        # -- it's here so a scan happens on every push instead of never.
-        run: uv run --with pip-audit pip-audit --strict || echo "::warning::pip-audit found issues -- see the step output above"
+        # Blocking: a known advisory in an installed package fails the build.
+        # Pillow decodes every uploaded scan, so it can't be left to a warning
+        # nobody reads. To accept a specific advisory, add
+        # `--ignore-vuln <ID>` here with a comment saying why.
+        # No `--strict`: it also fails on packages pip-audit can't look up on
+        # PyPI, which here are always this project itself and the spaCy model
+        # wheel (en-core-web-sm), so it would never pass.
+        run: uv run --with pip-audit pip-audit
 
       - name: Run migrations
         run: uv run alembic upgrade head
 
+      - name: Seed synthetic search data
+        # tests/test_queries.py and the search tests in test_review_api.py
+        # skip unless this seed is applied, so without this step they never
+        # ran in CI.
+        run: psql -v ON_ERROR_STOP=1 -q -f scripts/seed_synthetic_data.sql
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: document_archive
+
       - name: Run tests
-        run: uv run pytest -v
+        run: uv run pytest -v -rs
 
   web:
     runs-on: ubuntu-latest
@@ -101,4 +113,5 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Dependency vulnerability scan
-        run: npm audit --omit=dev || echo "::warning::npm audit found issues -- see the step output above"
+        # Blocking, same as pip-audit above.
+        run: npm audit --omit=dev
