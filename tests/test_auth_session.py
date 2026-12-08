@@ -79,3 +79,35 @@ def test_logout_revokes_the_token_not_just_the_client_cookie():
     other_client = TestClient(app)
     other_client.cookies.set("archive_session", old_cookie_value)
     assert other_client.get("/auth/me").status_code == 401
+
+
+def test_valid_bearer_token_wins_over_a_malformed_session_cookie():
+    """A CLI caller sharing a browser cookie jar may send a stale or garbled
+    session cookie alongside a valid bearer token. The bearer token is
+    enough on its own, so the bad cookie must not turn the request into a
+    401. The caller is attributed as the service account, never as the
+    reviewer named in the bad cookie.
+    """
+    client = TestClient(app)
+    client.cookies.set("archive_session", "not-a-real-session")
+    response = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {get_settings().review_api_token}"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"reviewer": "service-account"}
+
+
+def test_malformed_session_cookie_without_bearer_is_still_rejected():
+    client = TestClient(app)
+    client.cookies.set("archive_session", "not-a-real-session")
+    response = client.get("/auth/me")
+    assert response.status_code == 401
+    assert response.json()["detail"] == "invalid or expired session"
+
+
+def test_malformed_session_cookie_with_wrong_bearer_is_rejected():
+    client = TestClient(app)
+    client.cookies.set("archive_session", "not-a-real-session")
+    response = client.get("/auth/me", headers={"Authorization": "Bearer wrong-token"})
+    assert response.status_code == 401
