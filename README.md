@@ -91,7 +91,8 @@ consumes:
   filterable by date range, entity type, location (fuzzy), and minimum OCR
   confidence
 - `PATCH /entities/{id}` — records a human correction (`entity_corrections`
-  keeps a full audit trail — original value, corrected value, reviewer,
+  keeps a full audit trail — original value, corrected value, the reviewer
+  name given at login (self-declared, see Security below),
   timestamp — `raw_text`, the original OCR output, is never touched)
 - `GET /review_flags` — the review queue: open flags sorted by severity,
   each with enough document context to link straight to it;
@@ -358,7 +359,8 @@ alembic/       DB migrations
 scripts/       synthetic data seeding (scale) + pipeline smoke test (correctness)
 eval/          OCR/extraction/layout quality evaluation harness (see eval/README.md);
                eval/real/ is the gitignored drop-in folder for real scans
-.github/       CI (lint + pytest against a real Postgres, web/ build) -- workflows/ci.yml
+.github/       CI (lint, types, dependency audit, pytest against real Postgres/Redis, web/ lint+test+build) -- workflows/ci.yml
+docs/          screenshots, build history (history.md), original build prompts
 config.py      pydantic-settings config, read from .env
 worker.py      Celery app + task definitions for async pipeline jobs
 ```
@@ -546,125 +548,83 @@ it does not return the whole table in one response.
 
 ## Security & production hardening
 
-A full production-readiness/security review pass covered auth, rate
-limiting, upload handling, container hardening, CI, and reliability under
-concurrent/degraded conditions. What it found and fixed:
+What is in place, and what it does not cover. How it was built up is in
+[`docs/history.md`](docs/history.md).
 
-- Bearer-token comparison is constant-time (`secrets.compare_digest`, not
-  `==`) and was already correct before this pass.
+**Authentication and reviewer identity**
+
+- The browser signs in at `POST /auth/login` with a reviewer name and the
+  shared password. It gets back an HMAC-signed, HttpOnly, 12-hour session
+  cookie; the password is typed once and never stored in JavaScript.
+  CLI and worker callers use the same secret as a bearer token and are
+  recorded as `service-account`.
+- `PATCH /entities/{id}` takes the reviewer from the session, never from
+  the request body, so a logged-in reviewer can't put someone else's name
+  on a correction by editing the request.
+- **Reviewer identity is self-declared.** There is one shared password and
+  no per-user accounts, so anyone who knows the password can log in under
+  any reviewer name, and that name is what `entity_corrections` records.
+  Corrections are attributable to a session, not to a verified person
+  (`tests/test_review_api.py::TestCorrectEntity::test_reviewer_identity_is_self_declared_at_login`
+  pins this). Real per-user credentials are open work, below.
+- If a request carries both a session cookie and a bearer token, a valid
+  cookie wins. A bad cookie (malformed, expired or revoked) does not block
+  a request whose bearer token is valid.
+- Logout revokes the session server-side in Redis, so a copied cookie stops
+  working. **This fails open:** if Redis is unreachable, revocation can't be
+  recorded or checked, and a copied cookie keeps working until its 12-hour
+  expiry. The rate limiter fails open the same way. See
+  `review_api/session_revocation.py`.
+- Token comparisons are constant-time (`secrets.compare_digest`).
+
+**Abuse and input handling**
+
 - Per-(client IP, route) rate limiting on every route except `/health*`
-  (`review_api.rate_limit`) — see Configuration above. Note this was
-  genuinely re-implemented, not just added: a first attempt used the
-  `slowapi` library, which turned out to have two real bugs against this
-  project's FastAPI version (documented in `review_api/rate_limit.py`'s
-  module docstring) — caught by testing against a live Redis rather than
-  trusting the library, not by inspection.
-- `POST /documents` validates that uploaded content actually decodes as an
-  image before it's written to disk, and caps both per-file size
-  (pre-existing) and the number of files per request (new).
-- `app`/`worker` run as a non-root container user; both have CPU/memory
-  limits in docker-compose.yml; `app`/`worker` gained Docker healthchecks
-  (`db`/`redis` already had them).
-- `/health/ready` (checks Postgres connectivity, 503 if unreachable) added
-  alongside the existing liveness-only `/health`.
-- `config.Settings` fails fast at startup on `STORAGE_BACKEND=s3`
-  (selectable but not implemented) and, in `APP_ENV=production`, on
-  default DB credentials, a short `REVIEW_API_TOKEN`, or wildcard CORS —
-  see Configuration above.
-- A race between two pipeline runs for the same document (Celery's
-  at-least-once delivery can redeliver a job) creating duplicate `pages`
-  rows is now caught and recovered from instead of crashing the task —
-  see `pipeline.run._ensure_page_and_regions`'s docstring.
-- `.github/workflows/ci.yml`: lint + the full test suite against a real
-  Postgres, plus a `web/` lint+build job, on every push/PR — there was no
-  CI before this pass, so nothing gated a regression from reaching `main`.
-- A genuine SQLite thread-safety bug in the test suite itself (not
-  application code) was found and fixed: `tests/conftest.py`'s shared
-  fixture used to hand every session the same in-memory `:memory:`
-  connection via `StaticPool`, which the stdlib `sqlite3` module doesn't
-  support truly concurrent access to — it now uses a real temp-file-backed
-  database instead, verified stable across repeated runs of the
-  `ThreadPoolExecutor`-based batch-ingestion tests that had been
-  intermittently tripping it.
+  (`review_api.rate_limit`), with a stricter limit on `/auth/login`. See
+  Configuration above.
+- `POST /documents` checks that each upload really decodes as an image (or
+  PDF) before writing it, caps file size, pixel count, page count and files
+  per request, sanitises filenames and confines every path to the storage
+  root (`ingestion/upload.py`, `storage/paths.py`).
 
-### Follow-up pass: session auth, gateway, backups, and two boot-breaking bugs
+**Runtime and deployment**
 
-A second pass (via Cursor) closed several of the gaps the first pass had
-left deliberately open, then a third pass found and fixed two bugs the
-second one had introduced — the kind of thing that only surfaces by
-actually running the stack, not by reading the code:
+- `app` and `worker` run as a non-root user with CPU and memory limits and
+  Docker healthchecks. `/health` is liveness; `/health/ready` checks
+  Postgres and returns 503 if it's unreachable.
+- `config.Settings` fails fast at startup on `STORAGE_BACKEND=s3` (not
+  implemented) and, in `APP_ENV=production`, on default DB credentials, a
+  short `REVIEW_API_TOKEN` or wildcard CORS.
+- A Caddy gateway (`gateway/Caddyfile`) serves `web` and `app` on one
+  origin. It is TLS-ready but not TLS-enabled until it's given a real
+  domain.
+- The `backup` service runs periodic `pg_dump` plus a tar of the documents
+  volume, keeping 14 copies.
+- `/metrics` (`review_api/metrics.py`) exposes Redis-backed request
+  counters. It is not a full Prometheus or tracing setup.
+- Duplicate pipeline runs for the same document (Celery can redeliver a
+  job) are detected and recovered from rather than crashing; see
+  `pipeline.run._ensure_page_and_regions`.
 
-- **Session auth replaces the bare bearer token in the browser**
-  (`review_api/session.py`, `review_api/auth_routes.py`) — `POST
-  /auth/login` exchanges the shared token for an HMAC-signed, HttpOnly,
-  12-hour session cookie; the token itself is typed once and never stored
-  in JavaScript. This directly fixes the old "token embedded in the SPA
-  bundle" and "forgeable `reviewer` field" issues: `PATCH /entities/{id}`'s
-  audit-trail identity now comes from the signed session, not a
-  client-supplied string. It is *not* yet full per-user accounts — every
-  reviewer still logs in with the same shared password — but the
-  audit-trail forgery gap is closed.
-- **A reverse-proxy gateway** (`gateway/Caddyfile`, the `gateway` service)
-  fronts `web`/`app` on one origin. It's TLS-*ready* (Caddy auto-provisions
-  HTTPS the moment it's given a real domain instead of `:80`), but not
-  TLS-*enabled* out of the box — there's still no certificate without that
-  extra step.
-- **Scheduled backups** (`scripts/backup.sh`, the `backup` service) —
-  periodic `pg_dump` + a tar of the documents volume, with 14-copy
-  rotation. This covers disaster recovery; it does not add a retention/
-  quota policy for the live serving volume, which still grows unbounded.
-- **A minimal `/metrics` endpoint** (`review_api/metrics.py`) — in-memory
-  request counters, not a real time-series/Prometheus setup. A first step,
-  not "full observability."
-- **Two bugs from that pass, found by actually running `docker compose up`
-  with a fresh `.env.example`, not by reading the diff:** `.env.example`
-  shipped `RATE_LIMIT_FAIL_CLOSED_MUTATING=` (blank) for a field typed
-  `bool | None` — pydantic-settings treats a *present-but-empty* env var
-  differently from an *absent* one, so it crashed `Settings()` on every
-  boot rather than falling through to the default (fixed: `config.py` now
-  treats a blank value as unset). Separately, `docker-compose.yml`'s
-  `${DATABASE_URL:-db:5432/...}` pattern let a host-oriented `.env` value
-  (needed for `uv run` local dev, which legitimately needs `localhost`
-  instead of `db`) silently leak into the container via Compose's own
-  variable interpolation — the app tried to reach its own loopback instead
-  of the `db` service. Fixed by hardcoding the in-network values for
-  `app`/`worker` directly rather than making them overridable through the
-  same `.env` a host-dev workflow also uses.
+**CI** (`.github/workflows/ci.yml`)
 
-What's still genuinely open:
+- Backend: ruff, mypy, migrations, the synthetic search seed, and the full
+  pytest suite against real Postgres and Redis.
+- Web: oxlint (warnings fail the build), vitest, and a production build.
+- `pip-audit` and `npm audit --omit=dev` both fail the build on a known
+  advisory. An accepted advisory must be listed with `--ignore-vuln` and a
+  reason. `tests/test_dependency_floors.py` also pins minimum versions for
+  Pillow, which decodes every uploaded scan, and for urllib3 and
+  setuptools.
 
-- **Real per-user accounts** — one shared login password for every
-  reviewer, by original design (see stage 8's "assume a single reviewer
-  role for MVP" in `document-archive-pipeline-prompts.md`). Individual
-  login/logout and per-user revocation would be a real feature to add, not
-  a patch.
-- **TLS actually enabled** — needs a real domain pointed at the gateway.
-- **A real S3 backend and a storage retention/quota policy** —
-  `storage_backend=s3` fails fast instead of failing confusingly on first
-  upload, but "local disk" is still the only backend that actually works,
-  and nothing prunes it.
-- **Real observability** — metrics/tracing/alerting beyond the minimal
-  counter above.
-- **A dependency vulnerability scan** — not run as part of either pass
-  (network-restricted environment). `web/`'s production deps showed 0
-  known vulnerabilities via `npm audit` at the time of the first review;
-  the Python side wasn't checked the same way — run `uvx pip-audit` before
-  a real deployment.
+**Still open**
 
-<!-- yanshuf-secrets -->
-## Local secrets
-
-These files are gitignored and exist in no clone. Fetch them before running this project:
-
-- `.env`
-- `web\.env`
-
-**Where:** `G:\My Drive\Secrets Vault (ENCRYPTED)\` - take the most recent
-`yanshuf-secrets-YYYY-MM-DD.7z`. AES-256 with encrypted headers; the password is in
-my password manager. There is no recovery path without it.
-
-A second copy lives at `C:\Users\privlin\secrets-backup\` on the primary machine.
-
-Extract over the repo root preserving paths. `_RESTORE-README.txt` inside the archive
-lists every file it holds with SHA256s, so you can confirm what you restored.
-
+- **Real per-user accounts.** One shared password for every reviewer, by
+  original design ("assume a single reviewer role for MVP" in
+  `docs/document-archive-pipeline-prompts.md`). Individual credentials and
+  per-user revocation are a feature to build, not a patch.
+- **TLS actually enabled.** Needs a real domain pointed at the gateway.
+- **A real S3 backend and a retention policy.** Local disk is the only
+  working backend, and nothing prunes it.
+- **Real observability.** Metrics, tracing and alerting beyond the counters
+  above.
