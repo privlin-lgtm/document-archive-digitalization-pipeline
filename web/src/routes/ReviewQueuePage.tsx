@@ -17,20 +17,19 @@ export function ReviewQueuePage() {
   const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   const flags = data?.results ?? [];
-  const current = flags[cursor];
+  // Clamp during render rather than in an effect: when the list shrinks
+  // (the last flag was resolved), the selection moves to the new last flag
+  // without an extra render pass.
+  const lastIndex = Math.max(flags.length - 1, 0);
+  const activeIndex = Math.min(cursor, lastIndex);
+  const current = flags[activeIndex];
 
   useEffect(() => {
-    if (cursor >= flags.length && flags.length > 0) {
-      setCursor(flags.length - 1);
-    }
-  }, [flags.length, cursor]);
-
-  useEffect(() => {
-    itemRefs.current[cursor]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [cursor]);
+    itemRefs.current[activeIndex]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [activeIndex]);
 
   function move(delta: number) {
-    setCursor((value) => Math.min(Math.max(value + delta, 0), Math.max(flags.length - 1, 0)));
+    setCursor((value) => Math.min(Math.max(Math.min(value, lastIndex) + delta, 0), lastIndex));
   }
 
   function resolve(status: "resolved" | "dismissed") {
@@ -115,7 +114,7 @@ export function ReviewQueuePage() {
               p="sm"
               radius="sm"
               className="review-queue-item"
-              data-active={index === cursor ? "true" : "false"}
+              data-active={index === activeIndex ? "true" : "false"}
               ref={(node) => {
                 itemRefs.current[index] = node;
               }}
