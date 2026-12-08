@@ -115,3 +115,66 @@ jobs:
       - name: Dependency vulnerability scan
         # Blocking, same as pip-audit above.
         run: npm audit --omit=dev
+
+  compose-smoke:
+    # Builds the real images and brings up the Docker Compose stack, then
+    # runs scripts/smoke_test.py inside the app container (real Tesseract,
+    # real Postgres, nothing mocked) and pushes one upload through the
+    # gateway so the Celery worker processes it end to end. Catches what
+    # the unit jobs can't: Dockerfile/compose breakage, missing system
+    # packages, and services that don't come up healthy.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create .env from the example
+        run: cp .env.example .env
+
+      - name: Build images
+        run: docker compose build app worker web
+
+      - name: Start database and Redis
+        run: docker compose up -d --wait --wait-timeout 120 db redis
+
+      - name: Run migrations
+        run: docker compose run --rm app alembic upgrade head
+
+      - name: Start app, worker, web and gateway
+        run: docker compose up -d --wait --wait-timeout 300 app worker web gateway
+
+      - name: Pipeline smoke test
+        run: docker compose exec -T app python scripts/smoke_test.py
+
+      - name: Upload through the gateway and wait for the worker
+        run: |
+          set -euo pipefail
+          TOKEN=$(grep '^REVIEW_API_TOKEN=' .env | cut -d= -f2-)
+          base=http://localhost:8080/api
+          curl -fsS "$base/health/ready"
+          curl -fsS -o /dev/null http://localhost:8080/
+          docker compose exec -T app python -c "import cv2, numpy as np; img = np.full((400, 1200), 255, np.uint8); cv2.putText(img, 'Paid John Smith 12 pounds in Bombay, 3 March 1897', (40, 200), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 0, 2); cv2.imwrite('/tmp/ci-scan.png', img)"
+          docker compose cp app:/tmp/ci-scan.png ci-scan.png
+          id=$(curl -fsS -H "Authorization: Bearer $TOKEN" -F "files=@ci-scan.png" "$base/documents" \
+            | python3 -c "import json, sys; print(json.load(sys.stdin)[0]['id'])")
+          echo "uploaded document $id"
+          for _ in $(seq 1 60); do
+            status=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$base/documents/$id" \
+              | python3 -c "import json, sys; print(json.load(sys.stdin)['status'])")
+            echo "status=$status"
+            case "$status" in
+              ready|needs_review) exit 0 ;;
+              error|enqueue_failed) exit 1 ;;
+            esac
+            sleep 5
+          done
+          echo "document did not reach a terminal status in 5 minutes"
+          exit 1
+
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=200
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

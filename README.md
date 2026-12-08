@@ -613,6 +613,10 @@ What is in place, and what it does not cover. How it was built up is in
 - Backend: ruff, mypy, migrations, the synthetic search seed, and the full
   pytest suite against real Postgres and Redis.
 - Web: oxlint (warnings fail the build), vitest, and a production build.
+- Compose smoke: builds the real images, brings up the Docker Compose
+  stack, runs `scripts/smoke_test.py` inside the app container (real
+  Tesseract and Postgres), and sends one upload through the gateway that
+  the Celery worker must take to `ready` or `needs_review`.
 - `pip-audit` and `npm audit --omit=dev` both fail the build on a known
   advisory. An accepted advisory must be listed with `--ignore-vuln` and a
   reason. `tests/test_dependency_floors.py` also pins minimum versions for
