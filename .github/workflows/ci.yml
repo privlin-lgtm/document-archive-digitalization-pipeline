@@ -158,14 +158,12 @@ jobs:
           base=http://localhost:8080/api
           curl -fsS "$base/health/ready"
           curl -fsS -o /dev/null http://localhost:8080/
-          docker compose exec -T app python -c "import cv2, numpy as np; img = np.full((400, 1200), 255, np.uint8); cv2.putText(img, 'Paid John Smith 12 pounds in Bombay, 3 March 1897', (40, 200), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 0, 2); cv2.imwrite('/tmp/ci-scan.png', img)"
+          docker compose exec -T app python scripts/smoke_test.py --write-sample /tmp/ci-scan.png
           docker compose cp app:/tmp/ci-scan.png ci-scan.png
-          id=$(curl -fsS -H "Authorization: Bearer $TOKEN" -F "files=@ci-scan.png" "$base/documents" \
-            | python3 -c "import json, sys; print(json.load(sys.stdin)[0]['id'])")
+          id=$(curl -fsS -H "Authorization: Bearer $TOKEN" -F "files=@ci-scan.png" "$base/documents" | jq -r '.[0].id')
           echo "uploaded document $id"
           for _ in $(seq 1 60); do
-            status=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$base/documents/$id" \
-              | python3 -c "import json, sys; print(json.load(sys.stdin)['status'])")
+            status=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$base/documents/$id" | jq -r .status)
             echo "status=$status"
             case "$status" in
               ready|needs_review) exit 0 ;;

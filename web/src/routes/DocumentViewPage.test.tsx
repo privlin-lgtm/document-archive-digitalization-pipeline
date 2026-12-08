@@ -2,7 +2,7 @@ import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import type { DocumentDetail, PageOut } from "../api/types";
 import { DocumentViewPage } from "./DocumentViewPage";
@@ -78,11 +78,6 @@ function lastRequestedPage(spy: ReturnType<typeof renderView>): number | undefin
 }
 
 describe("DocumentViewPage with a multi-page document", () => {
-  beforeAll(() => {
-    // jsdom has no scrollIntoView; EntityPanel calls it on selection.
-    if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
   });

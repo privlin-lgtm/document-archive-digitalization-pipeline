@@ -29,7 +29,7 @@ export function ReviewQueuePage() {
   }, [activeIndex]);
 
   function move(delta: number) {
-    setCursor((value) => Math.min(Math.max(Math.min(value, lastIndex) + delta, 0), lastIndex));
+    setCursor(Math.min(Math.max(activeIndex + delta, 0), lastIndex));
   }
 
   function resolve(status: "resolved" | "dismissed") {

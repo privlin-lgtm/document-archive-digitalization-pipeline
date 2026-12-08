@@ -23,9 +23,10 @@ export function useDocumentImage(documentId: string | undefined, annotate: boole
   const requestKey = documentId ? `${documentId}|${annotate}|${page}` : null;
 
   useEffect(() => {
-    if (!documentId || requestKey === null) {
+    if (!documentId) {
       return;
     }
+    const key = `${documentId}|${annotate}|${page}`;
     let cancelled = false;
     let objectUrl: string | null = null;
 
@@ -37,17 +38,17 @@ export function useDocumentImage(documentId: string | undefined, annotate: boole
           return;
         }
         objectUrl = url;
-        setResult({ key: requestKey, imageUrl: url, error: null });
+        setResult({ key, imageUrl: url, error: null });
       })
       .catch((err: Error) => {
-        if (!cancelled) setResult({ key: requestKey, imageUrl: null, error: err });
+        if (!cancelled) setResult({ key, imageUrl: null, error: err });
       });
 
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [documentId, annotate, page, requestKey]);
+  }, [documentId, annotate, page]);
 
   const current = result !== null && result.key === requestKey ? result : null;
   return {

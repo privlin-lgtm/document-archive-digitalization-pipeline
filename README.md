@@ -619,9 +619,9 @@ What is in place, and what it does not cover. How it was built up is in
   the Celery worker must take to `ready` or `needs_review`.
 - `pip-audit` and `npm audit --omit=dev` both fail the build on a known
   advisory. An accepted advisory must be listed with `--ignore-vuln` and a
-  reason. `tests/test_dependency_floors.py` also pins minimum versions for
-  Pillow, which decodes every uploaded scan, and for urllib3 and
-  setuptools.
+  reason. `pyproject.toml` also sets minimum versions for Pillow, which
+  decodes every uploaded scan, and (as uv constraints) for urllib3 and
+  setuptools, so the lock can't slide back below the fixed releases.
 
 **Still open**
 

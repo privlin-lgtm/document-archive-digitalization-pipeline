@@ -2,7 +2,7 @@ import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import type { ReviewFlagListResponse, ReviewFlagWithDocument } from "../api/types";
 import { ReviewQueuePage } from "./ReviewQueuePage";
@@ -47,10 +47,6 @@ function activeItemText(): string | null {
 }
 
 describe("ReviewQueuePage", () => {
-  beforeAll(() => {
-    if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
   });

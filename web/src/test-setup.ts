@@ -25,3 +25,9 @@ if (!window.matchMedia) {
     dispatchEvent: () => false,
   });
 }
+
+// jsdom doesn't implement scrollIntoView; EntityPanel and the review queue
+// call it when the selection changes.
+if (!Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}

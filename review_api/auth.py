@@ -34,10 +34,9 @@ def require_api_token(
         except SessionError:
             cookie_error = "invalid or expired session"
         else:
-            if is_revoked(signature):
-                cookie_error = "session has been revoked"
-            else:
+            if not is_revoked(signature):
                 return AuthPrincipal(reviewer=reviewer, via="session")
+            cookie_error = "session has been revoked"
 
     settings = get_settings()
     if credentials is not None and secrets.compare_digest(
