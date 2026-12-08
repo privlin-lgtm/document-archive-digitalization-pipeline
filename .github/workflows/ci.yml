@@ -43,6 +43,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Tesseract
+        # For tests/test_eval_calibrate.py's real-OCR test, which skips
+        # without a tesseract binary on PATH.
+        run: sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr
+
       - name: Install uv
         uses: astral-sh/setup-uv@v3
         with:
