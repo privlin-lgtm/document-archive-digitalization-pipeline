@@ -53,4 +53,44 @@ describe("useDocumentImage", () => {
 
     expect(revokeSpy).toHaveBeenCalledWith("blob:doc-1");
   });
+
+  it("drops the previous image and error while the next one loads", async () => {
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(api, "getDocumentImageUrl")
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce("blob:doc-2")
+      .mockReturnValueOnce(new Promise<string>(() => {}));
+
+    const { result, rerender } = renderHook(({ id }) => useDocumentImage(id, false), {
+      initialProps: { id: "doc-1" },
+    });
+    await waitFor(() => expect(result.current.error?.message).toBe("network down"));
+
+    rerender({ id: "doc-2" });
+    expect(result.current.error).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.imageUrl).toBe("blob:doc-2"));
+
+    rerender({ id: "doc-3" });
+    expect(result.current.imageUrl).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+  });
+
+  it("does not show a revoked image when switching back before the new fetch finishes", async () => {
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(api, "getDocumentImageUrl")
+      .mockResolvedValueOnce("blob:page-1")
+      .mockReturnValue(new Promise<string>(() => {}));
+
+    const { result, rerender } = renderHook(({ page }) => useDocumentImage("doc-1", false, page), {
+      initialProps: { page: 1 },
+    });
+    await waitFor(() => expect(result.current.imageUrl).toBe("blob:page-1"));
+
+    rerender({ page: 2 });
+    rerender({ page: 1 });
+
+    expect(result.current.imageUrl).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+  });
 });

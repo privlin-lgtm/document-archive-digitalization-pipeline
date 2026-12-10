@@ -151,4 +151,8 @@ def run_smoke_test() -> bool:
 
 
 if __name__ == "__main__":
+    if "--write-sample" in sys.argv:
+        if len(sys.argv) != 3 or sys.argv[1] != "--write-sample":
+            sys.exit("usage: smoke_test.py --write-sample PATH")
+        sys.exit(0 if cv2.imwrite(sys.argv[2], SAMPLE_IMAGES["clean.png"]) else 1)
     sys.exit(0 if run_smoke_test() else 1)

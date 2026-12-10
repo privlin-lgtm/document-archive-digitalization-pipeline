@@ -17,20 +17,16 @@ export function ReviewQueuePage() {
   const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   const flags = data?.results ?? [];
-  const current = flags[cursor];
+  const lastIndex = Math.max(flags.length - 1, 0);
+  const activeIndex = Math.min(cursor, lastIndex);
+  const current = flags[activeIndex];
 
   useEffect(() => {
-    if (cursor >= flags.length && flags.length > 0) {
-      setCursor(flags.length - 1);
-    }
-  }, [flags.length, cursor]);
-
-  useEffect(() => {
-    itemRefs.current[cursor]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [cursor]);
+    itemRefs.current[activeIndex]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [activeIndex]);
 
   function move(delta: number) {
-    setCursor((value) => Math.min(Math.max(value + delta, 0), Math.max(flags.length - 1, 0)));
+    setCursor(Math.min(Math.max(activeIndex + delta, 0), lastIndex));
   }
 
   function resolve(status: "resolved" | "dismissed") {
@@ -115,7 +111,7 @@ export function ReviewQueuePage() {
               p="sm"
               radius="sm"
               className="review-queue-item"
-              data-active={index === cursor ? "true" : "false"}
+              data-active={index === activeIndex ? "true" : "false"}
               ref={(node) => {
                 itemRefs.current[index] = node;
               }}
@@ -167,7 +163,10 @@ export function ReviewQueuePage() {
           ))}
         </Stack>
       )}
-      {data ? <OffsetPager total={data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} /> : null}
+      {data ? <OffsetPager total={data.total} limit={PAGE_SIZE} offset={offset} onChange={(next) => {
+            setOffset(next);
+            setCursor(0);
+          }} /> : null}
     </Stack>
   );
 }

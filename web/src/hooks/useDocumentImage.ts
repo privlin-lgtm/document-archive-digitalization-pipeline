@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 
+interface ImageResult {
+  key: string;
+  imageUrl: string | null;
+  error: Error | null;
+}
+
 /**
  * Fetches the document image as an authenticated blob and exposes it as an
  * object URL (see api.getDocumentImageUrl for why — <img src> can't send
@@ -8,20 +14,17 @@ import { api } from "../api/client";
  * blob URLs don't leak.
  */
 export function useDocumentImage(documentId: string | undefined, annotate: boolean, page = 1) {
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [error, setError] = useState<Error | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [result, setResult] = useState<ImageResult | null>(null);
+  const requestKey = documentId ? `${documentId}|${annotate}|${page}` : null;
 
   useEffect(() => {
     if (!documentId) {
       return;
     }
+    const key = `${documentId}|${annotate}|${page}`;
     let cancelled = false;
     let objectUrl: string | null = null;
 
-    setImageUrl(null);
-    setIsLoading(true);
-    setError(null);
     api
       .getDocumentImageUrl(documentId, annotate, page)
       .then((url) => {
@@ -30,20 +33,23 @@ export function useDocumentImage(documentId: string | undefined, annotate: boole
           return;
         }
         objectUrl = url;
-        setImageUrl(url);
+        setResult({ key, imageUrl: url, error: null });
       })
       .catch((err: Error) => {
-        if (!cancelled) setError(err);
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled) setResult({ key, imageUrl: null, error: err });
       });
 
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
+      setResult((r) => (r?.key === key ? null : r));
     };
   }, [documentId, annotate, page]);
 
-  return { imageUrl, error, isLoading };
+  const current = result !== null && result.key === requestKey ? result : null;
+  return {
+    imageUrl: current?.imageUrl ?? null,
+    error: current?.error ?? null,
+    isLoading: requestKey !== null && current === null,
+  };
 }

@@ -43,6 +43,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Tesseract
+        run: sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr
+
       - name: Install uv
         uses: astral-sh/setup-uv@v3
         with:
@@ -62,19 +65,26 @@ jobs:
         run: uv run mypy
 
       - name: Dependency vulnerability scan
-        # README used to say "run uvx pip-audit before a real deployment" as
-        # a manual step -- nothing actually ran it. `--with pip-audit` audits
-        # what `uv sync` just installed in this job's own venv (no separate
-        # resolve against PyPI needed). Doesn't fail the build -- a new CVE
-        # landing in a transitive dependency shouldn't block an unrelated PR
-        # -- it's here so a scan happens on every push instead of never.
-        run: uv run --with pip-audit pip-audit --strict || echo "::warning::pip-audit found issues -- see the step output above"
+        # To accept a specific advisory, add
+        # `--ignore-vuln <ID>` here with a comment saying why.
+        # No `--strict`: it also fails on packages pip-audit can't look up on
+        # PyPI, which here are always this project itself and the spaCy model
+        # wheel (en-core-web-sm), so it would never pass.
+        run: uv run --with pip-audit pip-audit
 
       - name: Run migrations
         run: uv run alembic upgrade head
 
+      - name: Seed synthetic search data
+        run: psql -v ON_ERROR_STOP=1 -q -f scripts/seed_synthetic_data.sql
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: document_archive
+
       - name: Run tests
-        run: uv run pytest -v
+        run: uv run pytest -v -rs
 
   web:
     runs-on: ubuntu-latest
@@ -101,4 +111,59 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Dependency vulnerability scan
-        run: npm audit --omit=dev || echo "::warning::npm audit found issues -- see the step output above"
+        run: npm audit --omit=dev
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create .env from the example
+        run: cp .env.example .env
+
+      - name: Build images
+        run: docker compose build app worker web
+
+      - name: Start database and Redis
+        run: docker compose up -d --wait --wait-timeout 120 db redis
+
+      - name: Run migrations
+        run: docker compose run --rm app alembic upgrade head
+
+      - name: Start app, worker, web and gateway
+        run: docker compose up -d --wait --wait-timeout 300 app worker web gateway
+
+      - name: Pipeline smoke test
+        run: docker compose exec -T -u appuser app python scripts/smoke_test.py
+
+      - name: Upload through the gateway and wait for the worker
+        run: |
+          set -euo pipefail
+          TOKEN=$(grep '^REVIEW_API_TOKEN=' .env | cut -d= -f2-)
+          base=http://localhost:8080/api
+          curl -fsS "$base/health/ready"
+          curl -fsS -o /dev/null http://localhost:8080/
+          docker compose exec -T -u appuser app python scripts/smoke_test.py --write-sample /tmp/ci-scan.png
+          docker compose cp app:/tmp/ci-scan.png ci-scan.png
+          id=$(curl -fsS -H "Authorization: Bearer $TOKEN" -F "files=@ci-scan.png" "$base/documents" | jq -r '.[0].id')
+          echo "uploaded document $id"
+          for _ in $(seq 1 60); do
+            status=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$base/documents/$id" | jq -r .status)
+            echo "status=$status"
+            case "$status" in
+              ready|needs_review) exit 0 ;;
+              error|enqueue_failed) exit 1 ;;
+            esac
+            sleep 5
+          done
+          echo "document did not reach a terminal status in 5 minutes"
+          exit 1
+
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=200
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

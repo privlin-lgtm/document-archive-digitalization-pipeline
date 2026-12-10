@@ -20,9 +20,7 @@ settings = get_settings()
 
 logging.basicConfig(
     level=settings.log_level,
-    format="%(asctime)s %(levelname)s %(name)s request_id=%(request_id)s: %(message)s"
-    if False
-    else "%(asctime)s %(levelname)s %(name)s: %(message)s",
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 
 _docs = None if settings.app_env == "production" else "/docs"

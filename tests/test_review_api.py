@@ -444,6 +444,30 @@ class TestCorrectEntity:
         assert response.status_code == 200
         assert response.json()["reviewer"] == "paul@archive"
 
+    def test_reviewer_identity_is_self_declared_at_login(self, api):
+        """Documents a known limit, not a guarantee: there is one shared
+        password and no per-user accounts, so anyone who knows it can log
+        in under any reviewer name, and that typed name is what lands on
+        the entity_corrections row. Corrections are attributable to a
+        session, not to a verified person. If per-user credentials are
+        added, this test should change to expect the second login to fail.
+        """
+        _client, session_factory, *_ = api
+        ids = seed_document_with_page_region(session_factory)
+        password = get_settings().review_api_token
+
+        for name, value in (("alice@archive", "John A. Smith"), ("bob@archive", "Jonathan Smith")):
+            client = TestClient(app)
+            login = client.post("/auth/login", json={"reviewer": name, "password": password})
+            assert login.status_code == 200
+            response = client.patch(f"/entities/{ids['entity_id']}", json={"corrected_value": value})
+            assert response.status_code == 200
+
+        session = session_factory()
+        reviewers = sorted(c.reviewer for c in session.query(EntityCorrection).all())
+        session.close()
+        assert reviewers == ["alice@archive", "bob@archive"]
+
     def test_date_correction_updates_typed_column(self, api):
         client, session_factory, *_ = api
         session = session_factory()
